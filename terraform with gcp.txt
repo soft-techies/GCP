@@ -1,0 +1,235 @@
+1) login to gcp
+2) cloud shell
+gcloud projects list
+terraform --version
+git --version
+
+step2:
+    
+    Create service account  with owner permission (IAM and access management)
+    
+
+step3:
+      
+mkdir base
+cd base
+mkdir system
+cd system
+vi provider.tf
+
+terraform {
+  required_providers {
+    google = {
+      source = "hashicorp/google"
+      version = "6.8.0"
+    }
+  }
+}
+
+provider "google" {
+  credentials = file("h")
+  project     = "your-gcp-project-id"
+  region      = "us-central1"
+}
+
+#Save the file esc :wq
+
+terraform init
+ls -la 
+
+git init
+git config --global user.name learner
+git config --global user.email learner@ow.com
+vi .gitignore
+#copy and paste below two lines
+.terraform
+*.tfstate
+
+#save the file 
+-->press esc key and :wq and enter
+
+
+---------------
+storage type resource
+
+vi bucket.tf
+
+resource "google_storage_bucket" "example" {
+  name          = "amitow23test123" #change and provide unique name to the bucket
+  location      = "US"
+  force_destroy = true
+}
+
+#it checks the syntax
+terraform validate 
+#this command correct the code aligment
+terraform fmt
+#this is dry run of the code, when you run this command it will tell what will happen in the gcp cloud when you will apply the code
+terraform plan --out tfout
+#if i have saved the output of plan, and i want to review, what dev is adding you can use show command
+terraform show tfout
+#applying the code, so it will create storage bucket
+terraform apply tfout
+#cross verfiying it is created or not
+terraform state list
+
+
+git add .
+git commit -m "add"
+
+---------------
+01/03
+cd base
+cd system
+terraform state list
+terraform apply
+gcloud storage buckets list
+cp terraform.tfstate.backup terraform.tfstate
+terraform apply --lock=false
+gcloud storage buckets list
+
+Lab2:
+
+cd ..
+pwd
+mkdir networking
+cd networking
+cp ../system/provider.tf .
+cp ../system/.gitignore
+#create a backend.tf
+vi backend.tf
+#copy below code and paste it
+terraform {
+  backend "gcs" {
+    bucket  = "amitow23test123" #change and provide your bucket name
+    prefix  = "networking"
+  }
+}
+
+#save the file
+
+terraform init
+
+Lab3
+
+#you can check the path in the provider.tf for sa.json file
+#
+cat provider.tf
+
+
+vi backend.tf
+
+terraform {
+  backend "gcs" {
+  credentials = "/home/upgcloudevopstest_ac0cfc07_f7ec_/sa.json"    
+  bucket = "amitow23test123"
+    prefix = "networking"
+  }
+}
+
+terraform init --reconfigure
+
+vi vpc.tf
+
+resource "google_compute_network" "main-vpc" {
+  name                    = "amit-01-vpc"              # Name of the VPC
+  auto_create_subnetworks = false                      # Set to false for custom subnets
+  description             = "Main VPC for Amit"        # Optional description
+
+  # Optional tags for reference
+}
+resource "google_compute_subnetwork" "subnet-1" {
+  name          = "amit-subnet-1"                      # Name of the subnet
+  ip_cidr_range = "10.0.0.0/24"                        # Subnet CIDR range
+  region        = "us-east1"                        # Region for the subnet
+  network       = google_compute_network.main-vpc.id   # Reference to the VPC
+  description   = "Subnet 1 for Amit"
+
+  # Enable private Google access (optional, like mapping private IPs)
+  private_ip_google_access = true
+}
+resource "google_compute_router" "main-router" {
+  name    = "amit-router"
+  region  = "us-east1"
+  network = google_compute_network.main-vpc.id
+}
+
+resource "google_compute_router_nat" "main-nat" {
+  name   = "amit-nat"
+  region = "us-east1"
+  router = google_compute_router.main-router.name
+
+  nat_ip_allocate_option = "AUTO_ONLY"  # Option to automatically allocate a NAT IP
+  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
+}
+
+
+#save the file
+terraform validate
+terraform fmt
+terraform plan --out tfout
+terraform apply tfout
+terraform state list
+
+
+vi sg.tf
+
+# sg.tf - Creating a firewall rule in GCP to allow SSH and unlimited egress
+resource "google_compute_firewall" "allow_ssh_and_egress" {
+  name    = "allow-ssh-and-egress"
+  network =  google_compute_network.main-vpc.id  # Replace with your VPC name if necessary
+
+  # Ingress rule to allow SSH (port 22) access
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
+  }
+
+  # Egress rule to allow all outbound traffic (unlimited)
+  allow {
+    protocol = "all"
+  }
+
+  # Define source ranges for incoming traffic (allow all IPs for SSH)
+  source_ranges = ["0.0.0.0/0"]  # Allow access from any source
+
+  # Optional: Set target tags for applying the firewall rule to specific instances
+  target_tags = ["ssh-access"]
+
+  description = "Allow SSH access on port 22 and unlimited egress access"
+}
+
+#save the file
+
+terraform apply
+
+vi output.tf
+
+output "network_name" {
+  value = google_compute_network.main-vpc.name
+}
+
+output "subnetwork_name" {
+  value = google_compute_subnetwork.subnet-1.name
+}
+
+terraform apply
+-------------------------------------------------------
+cd ..
+mkdir vm
+cd vm
+cp ../networking/provider.tf .
+cp ../networking/backend.tf .
+cp ../networking/.gitignore .
+
+vi backend.tf
+
+terraform {
+  backend "gcs" {
+  credentials = "/home/upgcloudevopstest_ac0cfc07_f7ec_/sa.json"    
+  bucket = "amitow23test123"
+    prefix = "vm" #change the prefix
+  }
+}
+
+terraform init
